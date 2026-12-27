@@ -14,6 +14,8 @@ keep_vars = true
 # en fin de liste pendant QUOTA_COOLDOWN_S secondes.
 PROVIDER_ORDER = "gemini,groq,mistral,cerebras,openrouter,nvidia,zai,cohere,cloudflare"
 QUOTA_COOLDOWN_S = "120"
+# Secondes laissées à un modèle pour commencer à répondre avant de passer au suivant (40 s pour le dernier).
+PROVIDER_TIMEOUT_S = "12"
 # Liste de modèles essayés dans l'ordre (séparés par des virgules). Le premier est l'alias
 # tenu à jour par Google vers le dernier Flash ; le second, plus léger, sert de secours.
 GEMINI_MODEL = "gemini-flash-latest,gemini-flash-lite-latest"
