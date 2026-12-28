@@ -46,4 +46,14 @@ describe('attaque en texte libre', () => {
     expect(attackFromText(combat(), 'Essayer de fuir vers la sortie')).toBeNull();
     expect(attackFromText(sampleState(), 'Je frappe le mur')).toBeNull();
   });
+
+  it('reconnaît les attaques décrites en partie simulée', () => {
+    expect(attackFromText(combat(), "Je fonce sur le gobelin pour lui fendre le crâne avec ma hache !")).not.toBeNull();
+    expect(attackFromText(combat(), 'Je me jette sur Bodin, dague en avant')?.name).toBe('Bodin des Rois');
+    expect(attackFromText(combat(), "Je tire une flèche en direction du détrousseur")?.name).toBe('Détrousseur');
+  });
+
+  it("n'en fait pas une attaque quand le personnage se tient seulement prêt", () => {
+    expect(attackFromText(combat(), "Je recule derrière mon rocher, prêt à assommer le premier qui s'approche")).toBeNull();
+  });
 });

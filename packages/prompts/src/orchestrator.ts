@@ -10,6 +10,7 @@ import {
   describeRejection,
   isConscious,
   newBudget,
+  potionFromText,
   resolveRound,
   type ChangeLimits,
   type CombatEvent,
@@ -17,6 +18,7 @@ import {
   type GameState,
   type RollResult,
   type Rng,
+  type StateChange,
 } from '@veillee/engine';
 import { buildGmMessages, stateExtract, type ChatMessage, type ContextOptions, type PlayerAction } from './context';
 import { ROLL_RESULT_INSTRUCTIONS } from './gm-prompt';
@@ -83,6 +85,7 @@ export async function runTurn(input: RunTurnInput): Promise<TurnResult> {
 
   // 1. Combat : le code résout les attaques et les ripostes avant que le MJ ne raconte.
   const codeEvents: string[] = [];
+  let combatResolved = false;
   if (state.combat) {
     // une attaque décrite en texte libre (« je frappe Bodin ») compte comme une attaque
     const attacks = input.actions.flatMap((a) => {
@@ -92,6 +95,7 @@ export async function runTurn(input: RunTurnInput): Promise<TurnResult> {
     });
     const round = resolveRound(state, attacks, rng);
     state = round.state;
+    combatResolved = round.events.some((e) => e.kind === 'attack');
     if (round.events.length) {
       emit({ type: 'combat', events: round.events });
       for (const e of round.events) {
@@ -101,11 +105,29 @@ export async function runTurn(input: RunTurnInput): Promise<TurnResult> {
     }
   }
 
+  // 2. Potions de soin : le code lance les dés et applique les PV, pour que le MJ ne puisse ni les oublier ni les inventer.
+  const budget = newBudget();
+  for (const a of input.actions) {
+    if (a.kind !== 'action') continue;
+    const use = potionFromText(state, a.characterId, a.text, rng);
+    if (!use) continue;
+    const trial = { ...budget, heal: { ...budget.heal }, items: { ...budget.items } };
+    const applied = applyChanges(state, use.changes, { limits: input.limits, rng, budget: trial });
+    if (applied.rejected.length) continue;
+    Object.assign(budget, trial, { changes: budget.changes }); // les changements du code ne réduisent pas ceux du MJ
+    state = applied.state;
+    const events = [use.text, ...applied.events];
+    emit({ type: 'rules', events });
+    for (const text of events) {
+      addLog(state, { kind: 'system', text });
+      codeEvents.push(text);
+    }
+  }
+
   const messages = buildGmMessages(state, input.actions, { ...input.context, codeEvents });
   state.pendingRejections = [];
 
   const rejected: string[] = [];
-  const budget = newBudget();
   let usedFallback = false;
   let rolls = 0;
   let conversation = messages;
@@ -119,7 +141,18 @@ export async function runTurn(input: RunTurnInput): Promise<TurnResult> {
     emit({ type: 'gm_done', narration: response.narration });
     rejected.push(...call.invalid);
 
-    const applied = applyChanges(state, response.state_changes, { limits: input.limits, rng, budget });
+    // Le code a déjà infligé les dégâts du round : des PV en moins proposés par le MJ les compteraient deux fois.
+    const combatChanges = combatResolved ? response.state_changes.filter((c) => !(c.op === 'hp' && c.delta < 0)) : response.state_changes;
+    for (const c of response.state_changes) {
+      if (!combatChanges.includes(c)) rejected.push(`Le changement ${JSON.stringify(c)} a été refusé car le code a déjà appliqué les dégâts du combat ce tour-ci.`);
+    }
+    // Un jet va être lancé : ce qu'il peut faire gagner (objet, scène, quête…) attend son résultat, sinon un échec ne défait rien.
+    const pending = response.roll_request;
+    const pendingPc = pending ? state.characters.find((c) => c.id === pending.character_id) : undefined;
+    const willRoll = !!pending && rolls < maxRolls && !!pendingPc && isConscious(pendingPc);
+    const held = willRoll ? combatChanges.filter(dependsOnRoll) : [];
+    const changes = combatChanges.filter((c) => !held.includes(c));
+    const applied = applyChanges(state, changes, { limits: input.limits, rng, budget });
     state = applied.state;
     rejected.push(...applied.rejected.map(describeRejection), ...applied.adjusted.map(describeAdjustment));
     if (applied.events.length) {
@@ -155,6 +188,9 @@ export async function runTurn(input: RunTurnInput): Promise<TurnResult> {
         role: 'user',
         content: [
           `RÉSULTAT DU JET (lancé par le code) : ${describeRoll(roll, pc.name)}`,
+          held.length
+            ? `Changements mis en attente car ils dépendent de ce jet (non appliqués) : ${held.map((c) => JSON.stringify(c)).join(' ')}. Repropose dans state_changes uniquement ceux que le résultat permet.`
+            : '',
           rejected.length ? `Changements refusés : ${rejected.join(' ')}` : '',
           stateExtract(state),
           ROLL_RESULT_INSTRUCTIONS,
@@ -170,6 +206,21 @@ export async function runTurn(input: RunTurnInput): Promise<TurnResult> {
   state.pendingRejections = rejected.slice(-10);
   state.updatedAt = new Date().toISOString();
   return { state, rejected, usedFallback };
+}
+
+/** Gains et progrès que l'issue d'un jet décide : appliqués seulement après son résultat. */
+function dependsOnRoll(c: StateChange): boolean {
+  switch (c.op) {
+    case 'add_item':
+    case 'scene':
+    case 'quest':
+    case 'xp':
+      return true;
+    case 'gold':
+      return c.delta > 0;
+    default:
+      return false;
+  }
 }
 
 export function describeRoll(roll: RollResult, name: string): string {

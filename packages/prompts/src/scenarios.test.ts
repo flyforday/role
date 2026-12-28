@@ -64,6 +64,9 @@ describe('bibliothèque de scénarios', () => {
         );
         for (const scene of sc.scenes) {
           if (scene.id !== state.scenario!.currentSceneId) {
+            const from = sc.scenes.find((s) => s.id === state.scenario!.currentSceneId);
+            const needed = from?.exits.find((x) => x.to === scene.id)?.requiresItem;
+            if (needed) state.characters[0].inventory.push({ id: 'objet-requis', name: needed[0], quantity: 1 });
             const r = applyChanges(state, [StateChangeSchema.parse({ op: 'scene', scene_id: scene.id })]);
             expect(r.rejected).toEqual([]);
             state = r.state;

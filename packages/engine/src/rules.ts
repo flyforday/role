@@ -164,8 +164,14 @@ export function grantXp(state: GameState, characterId: string, amount: number): 
     const oldMax = pc.maxHp;
     pc.level = newLevel;
     pc.maxHp = maxHpFor(newLevel, pc.abilities.endurance);
+    const wasDown = pc.hp <= 0;
     pc.hp = Math.min(pc.maxHp, pc.hp + (pc.maxHp - oldMax));
     events.push(`${pc.name} atteint le niveau ${newLevel} (PV max ${pc.maxHp}).`);
+    // les PV gagnés au passage de niveau réveillent un personnage tombé à 0 (sinon il resterait « inconscient » avec des PV)
+    if (wasDown && pc.hp > 0 && pc.conditions.some((c) => normalize(c) === 'inconscient')) {
+      pc.conditions = pc.conditions.filter((c) => normalize(c) !== 'inconscient');
+      events.push(`${pc.name} reprend connaissance.`);
+    }
   }
   return events;
 }

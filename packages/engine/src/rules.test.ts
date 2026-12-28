@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { createCharacter, levelForXp, maxHpFor, validateAbilities, xpForLevel } from './rules';
+import { createCharacter, grantXp, levelForXp, maxHpFor, validateAbilities, xpForLevel } from './rules';
 
 describe('règles', () => {
+  it('un personnage tombé à 0 PV qui monte de niveau reprend connaissance', () => {
+    const pc = createCharacter({ id: 'pj', name: 'Kaela', concept: '', background: '', abilities: { force: 3, agilite: 0, endurance: 2, intelligence: 0, perception: 1, charisme: 0 } });
+    pc.hp = 0;
+    pc.conditions = ['inconscient'];
+    const state = { characters: [pc] } as unknown as Parameters<typeof grantXp>[0];
+    const events = grantXp(state, 'pj', xpForLevel(2));
+    expect(pc.hp).toBeGreaterThan(0);
+    expect(pc.conditions).toEqual([]);
+    expect(events.at(-1)).toBe('Kaela reprend connaissance.');
+  });
+
   it('valide la répartition des caractéristiques', () => {
     expect(validateAbilities({ force: 1, agilite: 1, endurance: 1, intelligence: 1, perception: 1, charisme: 1 })).toEqual([]);
     expect(validateAbilities({ force: 3, agilite: 3, endurance: 3, intelligence: 0, perception: 0, charisme: 0 })).toHaveLength(1);

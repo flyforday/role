@@ -33,6 +33,8 @@ export function normalizeDifficulty(value: unknown): unknown {
 const abilitySchema = z.preprocess(normalizeAbility, z.enum(ABILITIES));
 const intLike = z.preprocess((v) => (typeof v === 'string' && v.trim() !== '' ? Number(v) : v), z.number().finite());
 const str = z.string().trim();
+/** Champ facultatif : les modèles envoient souvent « null » pour dire « absent » (ex. "damage": null sur un bouclier). */
+const opt = <T extends z.ZodTypeAny>(schema: T) => z.preprocess((v) => (v === null ? undefined : v), schema.optional());
 
 export const RollRequestSchema = z.object({
   character_id: str.min(1),
@@ -44,20 +46,20 @@ export type RollRequest = z.infer<typeof RollRequestSchema>;
 
 const ItemSchema = z.object({
   name: str.min(1),
-  description: str.optional(),
-  damage: str.optional(),
-  ability: abilitySchema.optional(),
-  quantity: intLike.optional(),
+  description: opt(str),
+  damage: opt(str),
+  ability: opt(abilitySchema),
+  quantity: opt(intLike),
 });
 
 const EnemySchema = z.object({
   name: str.min(1),
   hp: intLike,
-  attack: intLike.optional(),
-  defense: intLike.optional(),
-  damage: str.optional(),
-  initiative: intLike.optional(),
-  xp: intLike.optional(),
+  attack: opt(intLike),
+  defense: opt(intLike),
+  damage: opt(str),
+  initiative: opt(intLike),
+  xp: opt(intLike),
 });
 
 export const StateChangeSchema = z.discriminatedUnion('op', [

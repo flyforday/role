@@ -15,6 +15,18 @@ const good = {
 };
 
 describe('parsing des réponses du MJ', () => {
+  it('accepte « null » pour un champ facultatif d’objet ou d’ennemi', () => {
+    const r = parseGmResponse(JSON.stringify({
+      narration: 'Un bouclier nain gît là.',
+      state_changes: [
+        { op: 'add_item', target: 'pj_lyra', item: { name: 'Bouclier nain', description: 'Robuste', damage: null, quantity: 1 } },
+        { op: 'start_combat', enemies: [{ name: 'Rat', hp: 3, damage: null, xp: null }] },
+      ],
+    }));
+    expect(r.ok && r.invalidChanges).toEqual([]);
+    expect(r.ok && r.value.state_changes[0]).toEqual({ op: 'add_item', target: 'pj_lyra', item: { name: 'Bouclier nain', description: 'Robuste', quantity: 1 } });
+  });
+
   it('accepte une réponse correcte et normalise les champs', () => {
     const r = parseGmResponse(JSON.stringify(good));
     expect(r.ok).toBe(true);
@@ -105,5 +117,10 @@ describe('cleanNarration', () => {
   it('s\'applique à la narration validée', () => {
     const r = parseGmResponse(JSON.stringify({ narration: 'Le cristal пульс brille.', state_changes: [] }));
     expect(r.ok && r.value.narration).toBe('Le cristal brille.');
+  });
+
+  it('traite un champ null comme absent dans un changement', () => {
+    const r = parseGmResponse(JSON.stringify({ narration: 'x', state_changes: [{ op: 'npc', npc: { id: 'gaspard', attitude: 'coopératif', secret: null } }] }));
+    expect(r.ok && r.value.state_changes).toEqual([{ op: 'npc', npc: { id: 'gaspard', attitude: 'coopératif' } }]);
   });
 });

@@ -11,6 +11,8 @@ export interface EnemyInput {
   damage?: string;
   initiative?: number;
   xp?: number;
+  /** PV auxquels l'ennemi se rend (reddition imposée par le scénario). */
+  surrenderAt?: number;
 }
 
 export interface AttackEvent {
@@ -53,7 +55,13 @@ export function sanitizeEnemy(input: EnemyInput, index: number): Enemy {
     damage,
     initiative: clamp(Math.round(input.initiative ?? 0), -2, 6),
     xp: clamp(Math.round(input.xp ?? hp * 3), 0, 150),
+    ...(input.surrenderAt && hp > 1 ? { surrenderAt: clamp(Math.round(input.surrenderAt), 1, hp - 1) } : {}),
   };
+}
+
+/** Un ennemi peut encore se battre : debout et pas rendu. */
+export function canFight(enemy: Enemy): boolean {
+  return enemy.hp > 0 && !enemy.surrendered;
 }
 
 export function isConscious(pc: Character): boolean {
@@ -82,7 +90,10 @@ export interface PlayerAttack {
   targetId: string;
 }
 
-const ATTACK_WORDS = /\b(attaqu\w*|frapp\w*|cogn\w*|poignard\w*|tranch\w*|transperc\w*|embroch\w*|egorg\w*|estoqu\w*|assomm\w*|tir\w* sur|lanc\w* (?:ma|mon|mes|une|un|sa|son) \w+ sur|decoch\w*|charg\w*|riposte\w*|abat\w*|plant\w* (?:ma|mon|mes) \w+)\b/;
+const ATTACK_WORDS =
+  /\b(attaqu\w*|frapp\w*|cogn\w*|poignard\w*|tranch\w*|transperc\w*|embroch\w*|egorg\w*|estoqu\w*|assomm\w*|tir\w* sur|tir\w* (?:une|un|des|deux|ma|mon|sa|son) (?:fleche|carreau|trait|balle)s?|lanc\w* (?:ma|mon|mes|une|un|sa|son) \w+ sur|decoch\w*|charg\w*|riposte\w*|abat\w*|plant\w* (?:ma|mon|mes) \w+|fend\w*|pourfend\w*|fon[cd]\w* sur|bondi\w* sur|(?:me|m'|se|s') ?jett?\w* sur|enfonc\w* (?:ma|mon|mes|sa|son) \w+|taillad\w*|empal\w*|vis\w* (?:le|la|les|l')|decapit\w*|eventr\w*)\b/;
+/** Intentions au conditionnel (« prête à assommer le premier qui approche ») : ce n'est pas encore une attaque. */
+const CONDITIONAL = /\bpret(?:e|s|es)? a \w+/g;
 
 /**
  * Reconnaît une attaque décrite en texte libre pendant un combat (« je frappe Bodin avec mes dagues »).
@@ -90,9 +101,9 @@ const ATTACK_WORDS = /\b(attaqu\w*|frapp\w*|cogn\w*|poignard\w*|tranch\w*|transp
  */
 export function attackFromText(state: GameState, text: string): Enemy | null {
   if (!state.combat) return null;
-  const t = normalize(text);
+  const t = normalize(text).replace(CONDITIONAL, ' ');
   if (!ATTACK_WORDS.test(t)) return null;
-  const alive = state.combat.enemies.filter((e) => e.hp > 0);
+  const alive = state.combat.enemies.filter(canFight);
   const named = alive.find((e) => normalize(e.name).split(/[^a-z0-9]+/).some((w) => w.length > 3 && t.includes(w)));
   return named ?? alive[0] ?? null;
 }
@@ -114,13 +125,13 @@ export function resolveRound(input: GameState, attacks: PlayerAttack[], rng: Rng
       const attack = attacks.find((a) => a.characterId === ref.id) ?? (pc?.companion ? { characterId: ref.id, targetId: '' } : undefined);
       if (!attack) continue;
       if (!pc || !isConscious(pc)) continue;
-      let target = state.combat.enemies.find((e) => e.id === attack.targetId && e.hp > 0);
-      target ??= state.combat.enemies.find((e) => e.hp > 0);
+      let target = state.combat.enemies.find((e) => e.id === attack.targetId && canFight(e));
+      target ??= state.combat.enemies.find(canFight);
       if (!target) continue;
       events.push(pcAttacks(pc, target, rng));
     } else {
       const enemy = state.combat.enemies.find((e) => e.id === ref.id);
-      if (!enemy || enemy.hp <= 0) continue;
+      if (!enemy || !canFight(enemy)) continue;
       const targets = state.characters.filter(isConscious);
       if (!targets.length) break;
       const target = targets[Math.floor(rng() * targets.length)];
@@ -148,10 +159,16 @@ function pcAttacks(pc: Character, enemy: Enemy, rng: Rng): AttackEvent {
     const roll = rollDice(weapon.damage ?? '1d2', rng, { doubleDice: critical });
     damageRolls = roll.rolls;
     damage = Math.max(1, roll.total + Math.max(0, pc.abilities[ability]));
+    const before = enemy.hp;
     enemy.hp = Math.max(0, enemy.hp - damage);
+    // reddition prévue : l'ennemi se rend au seuil, même si le coup aurait dû l'abattre
+    if (enemy.surrenderAt && before > enemy.surrenderAt && enemy.hp <= enemy.surrenderAt) {
+      enemy.hp = Math.max(1, enemy.hp);
+      enemy.surrendered = true;
+    }
   }
   const text = hit
-    ? `${pc.name} frappe ${enemy.name} avec ${weapon.name} (${natural}+${bonus}=${total} contre ${enemy.defense})${critical ? ' — COUP CRITIQUE' : ''} : ${damage} dégâts (${enemy.hp}/${enemy.maxHp} PV).`
+    ? `${pc.name} frappe ${enemy.name} avec ${weapon.name} (${natural}+${bonus}=${total} contre ${enemy.defense})${critical ? ' — COUP CRITIQUE' : ''} : ${damage} dégâts (${enemy.hp}/${enemy.maxHp} PV)${enemy.surrendered ? `, ${enemy.name} se rend` : ''}.`
     : `${pc.name} manque ${enemy.name} (${natural}+${bonus}=${total} contre ${enemy.defense})${natural === 1 ? ' — échec critique' : ''}.`;
   return {
     kind: 'attack',
@@ -215,10 +232,10 @@ export function checkCombatEnd(input: GameState): { state: GameState; events: st
   if (!input.combat) return { state: input, events: [], outcome: null };
   const state = structuredClone(input);
   const combat = state.combat!;
-  if (combat.enemies.every((e) => e.hp <= 0)) {
+  if (combat.enemies.every((e) => !canFight(e))) {
     const totalXp = combat.enemies.reduce((s, e) => s + e.xp, 0);
     const share = state.characters.length ? Math.floor(totalXp / state.characters.length) : 0;
-    const events = [`Victoire ! Tous les ennemis sont vaincus. Chaque personnage gagne ${share} XP.`];
+    const events = [`Victoire ! Tous les ennemis sont vaincus${combat.enemies.some((e) => e.surrendered) ? ' ou se sont rendus' : ''}. Chaque personnage gagne ${share} XP.`];
     for (const pc of state.characters) events.push(...grantXp(state, pc.id, share));
     state.combat = null;
     state.flags['dernier_combat'] = 'victoire';

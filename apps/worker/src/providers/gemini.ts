@@ -1,6 +1,9 @@
 import { mapJsonEvents, sseData } from '../sse';
 import { fetchOrThrow, ProviderError, type ChatMessage, type CompleteOptions, type LLMProvider } from './types';
 
+/** Jetons ajoutés à maxOutputTokens pour la réflexion quand un niveau de réflexion est demandé. */
+export const THINKING_ALLOWANCE = 2048;
+
 export interface GeminiConfig {
   apiKey: string;
   model: string;
@@ -30,9 +33,10 @@ export class GeminiProvider implements LLMProvider {
       if (last && last.role === role) last.parts.push({ text: m.content });
       else contents.push({ role, parts: [{ text: m.content }] });
     }
+    const maxTokens = options.maxTokens ?? 1500;
     const generationConfig: Record<string, unknown> = {
       temperature: options.temperature ?? 0.9,
-      maxOutputTokens: options.maxTokens ?? 1500,
+      maxOutputTokens: maxTokens,
     };
     if (options.json) generationConfig.responseMimeType = 'application/json';
     const thinkingConfig = this.config.thinkingLevel
@@ -40,6 +44,9 @@ export class GeminiProvider implements LLMProvider {
       : this.config.thinkingBudget !== undefined
         ? { thinkingBudget: this.config.thinkingBudget }
         : undefined;
+    // Chez Gemini, la réflexion est décomptée de maxOutputTokens : sans marge, un modèle qui réfléchit longtemps
+    // coupe sa réponse en plein JSON (observé en partie simulée : narrations tronquées à 5, 341 ou 592 caractères).
+    const thinkingAllowance = this.config.thinkingLevel ? THINKING_ALLOWANCE : Math.max(0, this.config.thinkingBudget ?? 0);
 
     const send = (withThinking: boolean) =>
       fetchOrThrow(this.name, url, {
@@ -48,7 +55,7 @@ export class GeminiProvider implements LLMProvider {
         body: JSON.stringify({
           ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
           contents,
-          generationConfig: withThinking && thinkingConfig ? { ...generationConfig, thinkingConfig } : generationConfig,
+          generationConfig: withThinking && thinkingConfig ? { ...generationConfig, maxOutputTokens: maxTokens + thinkingAllowance, thinkingConfig } : generationConfig,
         }),
         signal: options.signal,
       });

@@ -56,6 +56,51 @@ describe('runTurn', () => {
     expect(streamed).toContain('Tu atteins la vigie');
   });
 
+  it("met en attente les gains proposés avec un jet : un échec ne donne pas l'objet", async () => {
+    const llm = scripted(
+      JSON.stringify({
+        narration: 'Tu tends la main vers le gant sous la cloche…',
+        roll_request: { character_id: 'pj_lyra', ability: 'agilite', difficulty: 12, reason: 'attraper le gant' },
+        state_changes: [
+          { op: 'add_item', target: 'pj_lyra', item: { name: 'Gant du temps lent' } },
+          { op: 'gold', target: 'pj_lyra', delta: 5 },
+          { op: 'condition', target: 'pj_lyra', add: 'essoufflée' },
+        ],
+      }),
+      JSON.stringify({ narration: 'La cloche tombe et se brise.', state_changes: [] }),
+    );
+    const input = sampleState();
+    const r = await runTurn({ state: input, actions: action('J\'attrape le gant'), llm, rng: () => 0 });
+    const pc = r.state.characters[0];
+    expect(pc.inventory.some((i) => i.name === 'Gant du temps lent')).toBe(false);
+    expect(pc.gold).toBe(input.characters[0].gold);
+    expect(pc.conditions).toContain('essoufflée');
+    expect(llm.calls[1].at(-1)!.content).toContain('mis en attente');
+    expect(llm.calls[1].at(-1)!.content).toContain('Gant du temps lent');
+  });
+
+  it('applique les gains reproposés après un jet réussi', async () => {
+    const gain = { op: 'add_item', target: 'pj_lyra', item: { name: 'Gant du temps lent' } };
+    const llm = scripted(
+      JSON.stringify({ narration: 'Tu tends la main…', roll_request: { character_id: 'pj_lyra', ability: 'agilite', difficulty: 8, reason: 'attraper le gant' }, state_changes: [gain] }),
+      JSON.stringify({ narration: 'Tu le tiens.', state_changes: [gain] }),
+    );
+    const r = await runTurn({ state: sampleState(), actions: action('J\'attrape le gant'), llm, rng: () => 0.9 });
+    expect(r.state.characters[0].inventory.filter((i) => i.name === 'Gant du temps lent')).toHaveLength(1);
+  });
+
+  it('le code applique une potion de soin avant le MJ et le lui signale', async () => {
+    const llm = scripted('{"narration":"La chaleur de la potion se répand."}');
+    const input = sampleState();
+    input.characters[0].hp = 2;
+    const events: TurnEvent[] = [];
+    const r = await runTurn({ state: input, actions: action('Je bois ma potion de soin'), llm, rng: () => 0.5, onEvent: (e) => events.push(e) });
+    expect(r.state.characters[0].hp).toBe(9);
+    expect(r.state.characters[0].inventory.some((i) => i.name === 'Potion de soin')).toBe(false);
+    expect(llm.calls[0].at(-1)!.content).toContain('boit sa potion de soin : 1d8+2 = 7 PV rendus');
+    expect(events.some((e) => e.type === 'rules')).toBe(true);
+  });
+
   it('les refus du tour précédent sont transmis au MJ', async () => {
     const llm = scripted('{"narration":"Suite."}');
     const s = sampleState();
@@ -104,6 +149,19 @@ describe('runTurn', () => {
     expect(llm.calls[0][1].content).toContain('ÉVÉNEMENTS DE COMBAT');
     expect(r.state.log.some((l) => l.kind === 'combat')).toBe(true);
     expect(r.state.combat?.round ?? 99).not.toBe(1);
+  });
+
+  it("en combat, refuse les PV en moins proposés par le MJ : le code a déjà appliqué les dégâts du round", async () => {
+    const s = applyChanges(sampleState(), [{ op: 'start_combat', enemies: [{ name: 'Noyé', hp: 30, attack: 0, defense: 10 }] }], { rng: seededRng(5) }).state;
+    const enemyId = s.combat!.enemies[0].id;
+    const hpBefore = s.characters[0].hp;
+    const llm = scripted(JSON.stringify({ narration: 'Le noyé griffe Lyra.', state_changes: [{ op: 'hp', target: 'pj_lyra', delta: -4, reason: 'griffe' }, { op: 'hp', target: 'pj_lyra', delta: 2, reason: 'souffle' }] }));
+    const r = await runTurn({ state: s, actions: [{ characterId: 'pj_lyra', kind: 'attack', text: '', targetId: enemyId }], llm, rng: seededRng(9) });
+    expect(r.rejected.some((x) => x.includes('dégâts du combat'))).toBe(true);
+    const combatDamage = r.state.log
+      .filter((l) => l.kind === 'combat' && l.text.includes('touche Lyra'))
+      .reduce((sum, l) => sum + Number(l.text.match(/(\d+) dégâts/)?.[1] ?? 0), 0);
+    expect(r.state.characters[0].hp).toBe(Math.min(hpBefore - combatDamage + 2, r.state.characters[0].maxHp));
   });
 
   it('la carte X est transmise au MJ', async () => {

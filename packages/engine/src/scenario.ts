@@ -22,6 +22,11 @@ export interface ScenarioEncounter {
 export interface ScenarioExit {
   to: string;
   when: string;
+  /**
+   * Objet que le groupe doit posséder (ou avoir possédé en début de tour) pour emprunter cette sortie :
+   * mots-clés, il suffit qu'un nom d'objet d'un personnage en contienne un (casse et accents ignorés).
+   */
+  requiresItem?: string[];
 }
 
 export interface ScenarioScene {
@@ -39,6 +44,11 @@ export interface ScenarioScene {
   encounter?: ScenarioEncounter;
   /** Récompenses prévues (objets, or, XP) que le MJ accorde via state_changes. */
   rewards?: string;
+  /**
+   * Objets clés (mots-clés) que le groupe peut trouver dans cette scène. Un objet exigé par une sortie (`requiresItem`)
+   * ne peut être créé que dans une scène qui le déclare, sauf s'il est déjà porté (passage d'un personnage à l'autre).
+   */
+  keyItems?: string[];
   exits: ScenarioExit[];
   /** Scène finale : l'aventure se conclut ici. */
   ending?: 'victoire' | 'défaite' | 'mitigée';
@@ -89,6 +99,8 @@ export interface ScenarioState {
   scenario: Scenario;
   currentSceneId: string;
   visitedSceneIds: string[];
+  /** Tour auquel le groupe est entré dans la scène en cours (absent dans les anciennes sauvegardes). */
+  sceneSinceTurn?: number;
 }
 
 export function currentScene(state: GameState): ScenarioScene | undefined {
@@ -120,6 +132,7 @@ export function enterScene(state: GameState, sceneId: string): string[] {
   const sc = state.scenario;
   const scene = sc?.scenario.scenes.find((x) => x.id === sceneId);
   if (!sc || !scene) return [];
+  if (sc.currentSceneId !== scene.id || sc.sceneSinceTurn === undefined) sc.sceneSinceTurn = state.turn;
   sc.currentSceneId = scene.id;
   if (!sc.visitedSceneIds.includes(scene.id)) sc.visitedSceneIds.push(scene.id);
   const loc = sc.scenario.locations.find((l) => l.id === scene.locationId);

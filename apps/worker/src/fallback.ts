@@ -16,6 +16,9 @@ const DEFAULT_COOLDOWN_MS = 120_000;
 /** Délai laissé à un modèle pour produire son premier texte quand un autre peut prendre le relais. */
 export const DEFAULT_ATTEMPT_TIMEOUT_MS = 12_000;
 const COOLDOWN_STATUSES = new Set([429, 503, 504]);
+/** Modèle retiré ou inconnu chez le fournisseur (410, 404) : inutile de le réessayer avant longtemps. */
+const GONE_STATUSES = new Set([404, 410]);
+const GONE_COOLDOWN_FACTOR = 30;
 
 export function resetQuotaMemory(): void {
   exhausted.clear();
@@ -112,6 +115,7 @@ export async function completeWithFallback(
       if (options.signal?.aborted) throw e; // le joueur est parti : inutile d'essayer les autres
       const err = e instanceof ProviderError ? e : new ProviderError((e as Error).message, 0, provider.name);
       if (COOLDOWN_STATUSES.has(err.status)) exhausted.set(keyOf(provider), Date.now() + cooldownMs);
+      else if (GONE_STATUSES.has(err.status)) exhausted.set(keyOf(provider), Date.now() + cooldownMs * GONE_COOLDOWN_FACTOR);
       failures.push(`${provider.name} ${provider.model}: ${err.status || 'réseau'}`);
       lastError = err;
     }

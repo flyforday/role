@@ -95,10 +95,11 @@ export const clocheSousLeLac: Scenario = {
       ],
       encounter: {
         trigger: 'Gaspard est humilié ou surpris en pleine fouille et perd son calme',
-        enemies: [{ name: 'Gaspard Morel (furieux)', hp: 12, attack: 3, defense: 11, damage: '1d6+1', initiative: 0, xp: 30 }],
+        enemies: [{ name: 'Gaspard Morel (furieux)', hp: 12, attack: 3, defense: 11, damage: '1d6+1', initiative: 0, xp: 30, surrenderAt: 6 }],
         alternatives: 'Il se rend dès qu\'il tombe à 6 PV ou si on lui parle de sa famille. Le tuer serait mal vu du village.',
       },
       rewards: 'Le reliquaire de Saint-Aubrin (objet). 30 XP pour l\'avoir récupéré, 20 de plus sans violence.',
+      keyItems: ['reliquaire', 'relique'],
       exits: [
         { to: 'ilot', when: 'Les joueurs ont le reliquaire et partent vers l\'îlot (de jour ou de nuit).' },
         { to: 'nuit_rive', when: 'La nuit tombe avant que les joueurs n\'agissent et ils n\'ont pas encore vu les dormeurs.' },
@@ -139,7 +140,7 @@ export const clocheSousLeLac: Scenario = {
       },
       rewards: "Coffre d'offrandes : 25 pièces d'or et une Fiole d'eau bénite (soigne 1d6 PV). 100 XP pour la quête accomplie.",
       exits: [
-        { to: 'epilogue', when: 'La relique est déposée sur l\'autel et le groupe remonte.' },
+        { to: 'epilogue', when: 'La relique est déposée sur l\'autel et le groupe remonte.', requiresItem: ['reliquaire', 'relique'] },
         { to: 'epilogue_sombre', when: 'Les joueurs vendent, détruisent ou gardent le reliquaire au lieu de le rendre.' },
       ],
     },
@@ -164,7 +165,7 @@ export const clocheSousLeLac: Scenario = {
         "La nuit suivante, la cloche ne sonne pas : elle hurle. Toutes les portes du village s'ouvrent en même temps, et des dizaines de dormeurs descendent vers le lac sous une lune blanche. Sur la rive, la brume prend la forme d'un moine immense qui tend les mains vers vous.",
       gmNotes:
         "Dernière chance : si les joueurs rendent enfin le reliquaire (ou ce qu'il en reste) au lac, l'appel cesse mais un dormeur a disparu. Sinon, le village est évacué et la quête échoue. Ne punissez pas gratuitement : montrez les conséquences et laissez un choix final.",
-      exits: [{ to: 'epilogue', when: 'Les joueurs rendent finalement la relique au lac à temps.' }],
+      exits: [{ to: 'epilogue', when: 'Les joueurs rendent finalement la relique au lac à temps.', requiresItem: ['reliquaire', 'relique'] }],
     },
   ],
 };

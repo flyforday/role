@@ -151,6 +151,10 @@ export interface Enemy {
   maxHp: number;
   /** Bonus d'attaque ajouté au d20. */
   attack: number;
+  /** PV auxquels l'ennemi se rend (scénario). */
+  surrenderAt?: number;
+  /** L'ennemi s'est rendu : il ne combat plus. */
+  surrendered?: boolean;
   defense: number;
   /** Dés de dégâts, ex. "1d6+1". */
   damage: string;

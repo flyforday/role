@@ -1,9 +1,9 @@
-import type { Ability, FlagValue, GameState, Item, Npc, Quest } from './types';
+import type { Ability, FlagValue, GameState, Item, Location, Npc, Quest } from './types';
 import { clamp, findItem, grantXp, normalize, slugify } from './rules';
 import { makeId } from './ids';
-import { checkCombatEnd, startCombat, type EnemyInput } from './combat';
+import { canFight, checkCombatEnd, startCombat, type EnemyInput } from './combat';
 import type { Rng } from './dice';
-import { enterScene, scenarioNpc } from './scenario';
+import { currentScene, enterScene, scenarioNpc } from './scenario';
 import { defaultRng } from './dice';
 import { inMap, MAP_TERRAINS, MAP_WIDTH, mapPath, mapTokens, sceneMap, storeSceneMap, walkable, type MapTile } from './map';
 
@@ -92,6 +92,50 @@ export interface TurnBudget {
 
 export function newBudget(): TurnBudget {
   return { damage: {}, heal: {}, gold: {}, xp: {}, items: {}, changes: 0, mapTiles: 0, mapSteps: Object.create(null) };
+}
+
+/** Vrai si un personnage porte un objet dont le nom contient l'un des mots-clés (casse et accents ignorés). */
+function partyHolds(state: GameState, keywords: string[]): boolean {
+  const keys = keywords.map(normalize).filter(Boolean);
+  return state.characters.some((c) => c.inventory.some((item) => keys.some((k) => normalize(item.name).includes(k))));
+}
+
+/**
+ * Un objet clé (exigé par une sortie du scénario) ne s'obtient que dans les scènes qui le déclarent (`keyItems`) :
+ * sinon le MJ le crée sur la parole d'un joueur et passe la scène au tour suivant. Le donner d'un personnage à un autre reste permis.
+ */
+function keyItemRefusal(input: GameState, state: GameState, name: string): string | null {
+  const sc = state.scenario;
+  if (!sc) return null;
+  const item = normalize(name);
+  const group = sc.scenario.scenes.flatMap((s) => s.exits).find((e) => e.requiresItem?.some((k) => item.includes(normalize(k))))?.requiresItem;
+  if (!group) return null;
+  const keys = group.map(normalize);
+  const sources = sc.scenario.scenes.filter((s) => s.keyItems?.some((k) => keys.some((g) => normalize(k).includes(g) || g.includes(normalize(k)))));
+  if (!sources.length || sources.some((s) => s.id === sc.currentSceneId) || partyHolds(input, group)) return null;
+  const current = sc.scenario.scenes.find((s) => s.id === sc.currentSceneId);
+  return `« ${name} » est un objet clé de l'aventure : il ne s'obtient que dans la scène ${sources.map((s) => `« ${s.title} »`).join(' ou ')}${current ? ` (le groupe est dans « ${current.title} »)` : ''}. Ne le crée pas sur la parole d'un joueur : personne ne l'a encore trouvé`;
+}
+
+const placeKey = (s: string) => normalize(s).replace(/^(le|la|les|l')\s*/, '').trim();
+
+/**
+ * Lieu déjà connu que le MJ désigne, même mal : id du lieu, lieu prévu par le scénario, id d'une scène,
+ * ou nom (sans article) d'un lieu existant. Évite de créer un doublon du lieu où le groupe se trouve déjà.
+ */
+function knownLocation(state: GameState, id: string, name?: string): Location | undefined {
+  const scenario = state.scenario?.scenario;
+  const pool: Location[] = [...state.locations, ...(scenario?.locations ?? []).filter((l) => !state.locations.some((x) => x.id === l.id))];
+  if (name) {
+    const key = placeKey(name);
+    const slug = slugify(name);
+    const byName = pool.find((l) => placeKey(l.name) === key || l.id === slug);
+    if (byName) return byName;
+  }
+  const byId = pool.find((l) => l.id === id);
+  if (byId) return byId;
+  const sceneLoc = scenario?.scenes.find((x) => x.id === id)?.locationId;
+  return sceneLoc ? pool.find((l) => l.id === sceneLoc) : undefined;
 }
 
 const FLAG_KEY_RE = /^[a-z0-9_]{1,48}$/;
@@ -186,6 +230,11 @@ export function applyChanges(input: GameState, changes: StateChange[], options: 
         const name = change.item?.name?.trim();
         if (!name) {
           reject(change, "objet sans nom");
+          break;
+        }
+        const keyItem = keyItemRefusal(input, state, name);
+        if (keyItem) {
+          reject(change, keyItem);
           break;
         }
         const used = budget.items[pc.id] ?? 0;
@@ -333,7 +382,7 @@ export function applyChanges(input: GameState, changes: StateChange[], options: 
           reject(change, 'lieu de destination manquant');
           break;
         }
-        let loc = state.locations.find((l) => l.id === id);
+        let loc = knownLocation(state, id, change.new_location?.name);
         if (!loc && change.new_location?.name) {
           loc = { id: uniqueId(state.locations.map((l) => l.id), slugify(id)), name: change.new_location.name, description: change.new_location.description };
           state.locations.push(loc);
@@ -342,10 +391,9 @@ export function applyChanges(input: GameState, changes: StateChange[], options: 
           reject(change, `lieu inconnu « ${id} » (fournir new_location pour créer un nouveau lieu)`);
           break;
         }
-        if (state.currentLocationId === loc.id) {
-          reject(change, `le groupe est déjà à ${loc.name}`);
-          break;
-        }
+        if (!state.locations.some((l) => l.id === loc!.id)) state.locations.push({ ...loc });
+        // déjà sur place (souvent juste après un changement de scène) : rien à faire, pas un refus
+        if (state.currentLocationId === loc.id) break;
         state.currentLocationId = loc.id;
         break;
       }
@@ -474,7 +522,7 @@ export function applyChanges(input: GameState, changes: StateChange[], options: 
         if ((change.enemies ?? []).length > limits.maxEnemies) {
           adjusted.push({ change, note: `nombre d'ennemis borné à ${limits.maxEnemies}` });
         }
-        const started = startCombat(state, enemies, rng);
+        const started = startCombat(state, withScenarioSurrender(state, enemies), rng);
         state = started.state;
         events.push(...started.events);
         break;
@@ -484,7 +532,7 @@ export function applyChanges(input: GameState, changes: StateChange[], options: 
           reject(change, 'aucun combat en cours');
           break;
         }
-        const alive = state.combat.enemies.filter((e) => e.hp > 0);
+        const alive = state.combat.enemies.filter(canFight);
         if (alive.length) events.push(`Le combat prend fin (${alive.map((e) => e.name).join(', ')} encore debout).`);
         state.combat = null;
         break;
@@ -500,12 +548,21 @@ export function applyChanges(input: GameState, changes: StateChange[], options: 
           reject(change, `scène inconnue « ${change.scene_id} » (scènes : ${sc.scenario.scenes.map((x) => x.id).join(', ')})`);
           break;
         }
-        if (scene.id === sc.currentSceneId) {
-          reject(change, `le groupe est déjà dans la scène « ${scene.title} »`);
-          break;
-        }
+        if (scene.id === sc.currentSceneId) break; // déjà dans cette scène : rien à faire
         if (state.combat) {
           reject(change, 'impossible de changer de scène en plein combat (le combat doit d\'abord se terminer)');
+          break;
+        }
+        const current = sc.scenario.scenes.find((x) => x.id === sc.currentSceneId);
+        const exit = current?.exits.find((x) => x.to === scene.id);
+        if (scene.ending === 'victoire' && current && !exit) {
+          const exits = current.exits.map((x) => x.to).join(', ') || 'aucune';
+          reject(change, `la fin « ${scene.title} » n'est pas une sortie de la scène « ${current.title} » (sorties : ${exits})`);
+          break;
+        }
+        // l'objet doit être déjà porté avant ces changements : le MJ ne peut pas le créer et passer la scène d'un même geste
+        if (exit?.requiresItem?.length && !partyHolds(input, exit.requiresItem)) {
+          reject(change, `aucun personnage ne possédait l'objet requis (${exit.requiresItem.join(' / ')}) pour passer à « ${scene.title} » : les joueurs doivent d'abord l'obtenir dans l'aventure, ne le crée pas pour passer`);
           break;
         }
         events.push(...enterScene(state, scene.id));
@@ -577,4 +634,17 @@ export function describeRejection(r: Rejection): string {
 
 export function describeAdjustment(a: Adjustment): string {
   return `Le changement ${JSON.stringify(a.change)} a été ajusté : ${a.note}.`;
+}
+
+/** Reprend le seuil de reddition prévu par la scène en cours pour les ennemis du même nom (le MJ l'oublie souvent). */
+function withScenarioSurrender(state: GameState, enemies: EnemyInput[]): EnemyInput[] {
+  const planned = currentScene(state)?.encounter?.enemies.filter((e) => e.surrenderAt) ?? [];
+  if (!planned.length) return enemies;
+  const key = (s: string) => normalize(s).replace(/\(.*?\)/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  return enemies.map((e) => {
+    if (e.surrenderAt) return e;
+    const k = key(e.name);
+    const match = planned.find((p) => { const pk = key(p.name); return pk === k || pk.includes(k) || k.includes(pk); });
+    return match ? { ...e, surrenderAt: match.surrenderAt } : e;
+  });
 }

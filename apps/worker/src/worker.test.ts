@@ -3,6 +3,7 @@ import { handle } from './index';
 import { RateLimiter } from './ratelimit';
 import type { Env } from './env';
 import { resetQuotaMemory } from './fallback';
+import { THINKING_ALLOWANCE } from './providers/gemini';
 
 function sse(events: unknown[]): Response {
   const body = events.map((e) => `data: ${typeof e === 'string' ? e : JSON.stringify(e)}\n\n`).join('');
@@ -85,6 +86,18 @@ describe('relais IA', () => {
     expect(await res.text()).toBe('ok');
     expect(bodies[0].generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'low' });
     expect(bodies[1].generationConfig.thinkingConfig).toBeUndefined();
+  });
+
+  it('laisse une marge de jetons pour la réflexion, pour ne pas tronquer le JSON', async () => {
+    const bodies: Array<{ generationConfig: { maxOutputTokens: number } }> = [];
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(init.body as string));
+      return gemini(['ok']);
+    }));
+    await handle(chat({ messages, maxTokens: 1000 }), { ...env, GEMINI_THINKING_LEVEL: 'low' }, new RateLimiter());
+    expect(bodies[0].generationConfig.maxOutputTokens).toBe(1000 + THINKING_ALLOWANCE);
+    await handle(chat({ messages, maxTokens: 1000 }), { ...env, GEMINI_THINKING_BUDGET: '0' }, new RateLimiter());
+    expect(bodies[1].generationConfig.maxOutputTokens).toBe(1000);
   });
 
   it('essaie chaque modèle Gemini de la liste avant de changer de fournisseur', async () => {
@@ -285,6 +298,26 @@ describe('fournisseurs gratuits supplémentaires', () => {
         if (url.includes('googleapis')) {
           geminiCalls++;
           return new Response('quota', { status: 429 });
+        }
+        return openai(['ok']);
+      }),
+    );
+    const rl = new RateLimiter();
+    await handle(chat({ messages }), { ...env, GEMINI_MODEL: 'g1' }, rl);
+    const second = await handle(chat({ messages }), { ...env, GEMINI_MODEL: 'g1' }, rl);
+    expect(second.headers.get('x-provider')).toMatch(/^groq\//);
+    expect(second.headers.get('x-provider-failures')).toBeNull();
+    expect(geminiCalls).toBe(1);
+  });
+
+  it('met de côté un modèle retiré par le fournisseur (410) au lieu de le réessayer à chaque tour', async () => {
+    let geminiCalls = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.includes('googleapis')) {
+          geminiCalls++;
+          return new Response('model gone', { status: 410 });
         }
         return openai(['ok']);
       }),
