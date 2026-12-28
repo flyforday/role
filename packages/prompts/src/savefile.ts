@@ -48,5 +48,10 @@ export function importSave(text: string): GameState {
   state.suggestedActions ??= [];
   state.combat ??= null;
   state.turnMode ??= 'libre';
+  if (state.scenario) state.scenario.sceneSinceTurn ??= state.turn;
+  // anciennes versions : un personnage remonté de niveau à 0 PV restait « inconscient » avec des PV
+  for (const pc of state.characters) {
+    if (pc.hp > 0 && Array.isArray(pc.conditions)) pc.conditions = pc.conditions.filter((c) => c.trim().toLowerCase() !== 'inconscient');
+  }
   return state;
 }

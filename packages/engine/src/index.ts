@@ -7,6 +7,7 @@ export * from './state';
 export { makeId } from './ids';
 export * from './scenario';
 export * from './companions';
+export * from './potions';
 export * from './archetypes';
 export * from './ancestries';
 export * from './map';

@@ -56,4 +56,21 @@ describe('combat', () => {
     expect(r.outcome).toBe('défaite');
     expect(r.state.combat).toBeNull();
   });
+
+  it('un ennemi avec seuil de reddition se rend au lieu de tomber, et le combat est gagné', () => {
+    const { state } = startCombat(sampleState(), [{ name: 'Meunier', hp: 8, attack: 2, defense: 10, damage: '1d4', surrenderAt: 6 }], fixed(0.99, 0));
+    const enemyId = state.combat!.enemies[0].id;
+    // le coup de 9 dégâts l'aurait abattu : il reste à 1 PV et se rend
+    const r = resolveRound(state, [{ characterId: 'pj_lyra', targetId: enemyId }], fixed(0.7, 0.99, 0, 0.99, 0.99, 0.99));
+    const attacks = r.events.filter((e) => e.kind === 'attack');
+    expect(attacks).toHaveLength(1);
+    expect(attacks[0].text).toMatch(/Meunier se rend/);
+    expect(r.state.combat).toBeNull();
+    expect(r.events.some((e) => /se sont rendus/.test(e.text))).toBe(true);
+  });
+
+  it('borne le seuil de reddition sous les PV de départ', () => {
+    expect(sanitizeEnemy({ name: 'A', hp: 10, surrenderAt: 40 }, 0).surrenderAt).toBe(9);
+    expect(sanitizeEnemy({ name: 'B', hp: 10 }, 0).surrenderAt).toBeUndefined();
+  });
 });

@@ -76,7 +76,7 @@ export function parseGmResponse(raw: string): ParseResult {
   const invalidChanges: InvalidChange[] = [];
   const state_changes: StateChange[] = [];
   for (const rawChange of env.data.state_changes) {
-    const parsed = StateChangeSchema.safeParse(rawChange);
+    const parsed = StateChangeSchema.safeParse(withoutNulls(rawChange));
     if (parsed.success) state_changes.push(parsed.data as StateChange);
     else invalidChanges.push({ raw: rawChange, reason: formatZodError(parsed.error) });
   }
@@ -201,4 +201,11 @@ export class NarrationExtractor {
     this.text += out;
     return out;
   }
+}
+
+/** Les modèles écrivent souvent `"secret": null` pour « rien » : un champ null vaut un champ absent. */
+function withoutNulls(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutNulls);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== null).map(([k, v]) => [k, withoutNulls(v)]));
 }

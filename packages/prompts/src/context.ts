@@ -126,7 +126,7 @@ export function stateExtract(state: GameState): string {
   if (state.combat) {
     out.push(`COMBAT EN COURS — round ${state.combat.round}`);
     out.push(`Ordre d'initiative : ${state.combat.order.map((o) => nameFor(state, o.id)).join(' → ')}`);
-    out.push(`Ennemis : ${state.combat.enemies.map((e) => `[${e.id}] ${e.name} ${e.hp}/${e.maxHp} PV${e.hp <= 0 ? ' (vaincu)' : ''}`).join(', ')}`);
+    out.push(`Ennemis : ${state.combat.enemies.map((e) => `[${e.id}] ${e.name} ${e.hp}/${e.maxHp} PV${e.surrendered ? " (s'est rendu : ne combat plus)" : e.hp <= 0 ? ' (vaincu)' : e.surrenderAt ? ` (se rendra à ${e.surrenderAt} PV)` : ''}`).join(', ')}`);
   }
   return out.join('\n');
 }
@@ -141,6 +141,7 @@ export function scenarioExtract(state: GameState): string | null {
   out.push(`Vérité cachée (MJ seulement) : ${scenario.secretPlot}`);
   out.push(`Conseils pour adapter : ${scenario.gmAdvice}`);
   out.push(`Déroulé : ${scenario.scenes.map((s) => `[${s.id}] ${s.title}${s.id === sc.currentSceneId ? ' (EN COURS)' : sc.visitedSceneIds.includes(s.id) ? ' (jouée)' : ''}`).join(' → ')}`);
+  let next: { exit: ScenarioScene['exits'][number]; target: ScenarioScene }[] = [];
   if (scene) {
     out.push(`SCÈNE EN COURS [${scene.id}] ${scene.title}${scene.ending ? ` (scène finale : ${scene.ending})` : ''}`);
     out.push(`Ouverture : ${scene.readAloud}`);
@@ -154,13 +155,17 @@ export function scenarioExtract(state: GameState): string | null {
       out.push(`Combat prévu (${e.trigger}) : ${JSON.stringify(e.enemies)}${e.alternatives ? `\nAlternatives : ${e.alternatives}` : ''}`);
     }
     if (scene.rewards) out.push(`Récompenses prévues : ${scene.rewards}`);
-    const next = scene.exits
+    next = scene.exits
       .map((x) => ({ exit: x, target: scenario.scenes.find((s) => s.id === x.to) }))
       .filter((x): x is { exit: typeof x.exit; target: ScenarioScene } => !!x.target);
     if (next.length) {
-      out.push('Sorties possibles :');
-      for (const { exit, target } of next) out.push(`- vers [${target.id}] ${target.title} quand : ${exit.when}\n  Ouverture de cette scène : ${target.readAloud}`);
+      out.push("Sorties possibles (passages toujours praticables : aucune porte verrouillée, aucun sort de protection ni aucun obstacle n'en bloque l'accès, sauf l'objet exigé par le code quand il est indiqué) :");
+      for (const { exit, target } of next) out.push(`- vers [${target.id}] ${target.title} quand : ${exit.when}${exit.requiresItem?.length ? ` (le code exige qu'un personnage possède encore : ${exit.requiresItem.join(' / ')} ; ne le retire de l'inventaire qu'après ce changement de scène${keyItemSources(state, exit.requiresItem)})` : ''}\n  Ouverture de cette scène : ${target.readAloud}`);
     }
+  }
+  if (scene && next.length && !scene.ending && !state.combat) {
+    const stuck = state.turn - (sc.sceneSinceTurn ?? state.turn);
+    if (stuck >= STALL_TURNS) out.push(stallNudge(stuck, next.map((x) => x.target)));
   }
   const known = new Set(state.npcs.map((n) => n.id));
   const pending = scenario.npcs.filter((n) => !known.has(n.id));
@@ -170,6 +175,26 @@ export function scenarioExtract(state: GameState): string | null {
   }
   return out.join('\n');
 }
+
+/** Nombre de tours passés dans une même scène à partir duquel le MJ est relancé pour faire avancer l'histoire. */
+export const STALL_TURNS = 6;
+
+/** Relance envoyée au MJ quand le groupe tourne en rond dans une scène. */
+function stallNudge(turns: number, targets: ScenarioScene[]): string {
+  return `ENLISEMENT : le groupe est dans cette scène depuis ${turns} tours. Fais avancer l'histoire dès ce tour-ci :
+- Les portes fermées, sceaux, champs de force, sorts de protection ou passages bloqués que la narration a pu inventer dans les tours précédents n'existent pas dans le scénario : fais-les disparaître tout de suite dans la fiction (la rune s'éteint, la porte cède, le passage était simplement dissimulé) et n'en crée aucun nouveau.
+- Si un joueur se dirige vers ${targets.map((t) => `« ${t.title} » [${t.id}]`).join(' ou ')}, ou si l'objectif de la scène est atteint, fais faire le trajet et ajoute { "op": "scene" } vers la scène voulue.
+- Sinon, montre clairement le chemin par la fiction (un PNJ présent, un indice concret, un événement) et termine en rappelant les directions possibles.`;
+}
+
+/** Où le scénario permet de trouver un objet clé, pour que le MJ ne le crée pas ailleurs. */
+function keyItemSources(state: GameState, keywords: string[]): string {
+  const keys = keywords.map(normalizeKey);
+  const scenes = state.scenario?.scenario.scenes.filter((s) => s.keyItems?.some((k) => keys.some((g) => normalizeKey(k).includes(g) || g.includes(normalizeKey(k))))) ?? [];
+  return scenes.length ? ` ; cet objet ne s'obtient que dans la scène ${scenes.map((s) => `« ${s.title} »`).join(' ou ')} : ne le crée jamais ailleurs, même si un joueur affirme l'avoir` : '';
+}
+
+const normalizeKey = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
 function nameFor(state: GameState, id: string): string {
   return state.characters.find((c) => c.id === id)?.name ?? state.combat?.enemies.find((e) => e.id === id)?.name ?? id;

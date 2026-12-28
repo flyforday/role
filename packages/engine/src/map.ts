@@ -1,5 +1,6 @@
 import type { GameState } from './types';
 import { normalize } from './rules';
+import { canFight } from './combat';
 
 export const MAP_WIDTH = 14;
 export const MAP_HEIGHT = 10;
@@ -50,7 +51,7 @@ export function mapTokens(state: GameState, map = sceneMap(state)): MapToken[] {
   const occupants = [
     ...state.characters.map((c) => ({ id: c.id, name: c.name, kind: 'pc' as const, portraitId: c.portraitId, hp: c.hp })),
     ...state.npcs.filter((n) => n.status === 'vivant' && (!n.locationId || n.locationId === state.currentLocationId)).map((n) => ({ id: n.id, name: n.name, kind: 'npc' as const, hp: n.hp })),
-    ...(state.combat?.enemies ?? []).filter((e) => e.hp > 0).map((e) => ({ id: e.id, name: e.name, kind: 'enemy' as const, hp: e.hp })),
+    ...(state.combat?.enemies ?? []).filter(canFight).map((e) => ({ id: e.id, name: e.name, kind: 'enemy' as const, hp: e.hp })),
   ];
   const used: MapPoint[] = [];
   return occupants.map<MapToken | null>((token) => {

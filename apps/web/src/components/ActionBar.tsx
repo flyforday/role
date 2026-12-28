@@ -22,7 +22,7 @@ export function ActionBar({ game, characterId }: { game: GameController; charact
     void send(text);
   };
 
-  const enemies = state.combat?.enemies.filter((e) => e.hp > 0) ?? [];
+  const enemies = state.combat?.enemies.filter((e) => e.hp > 0 && !e.surrendered) ?? [];
 
   return (
     <div className="space-y-2">

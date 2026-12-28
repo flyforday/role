@@ -13,7 +13,7 @@ export function CombatPanel({ state }: { state: GameState }) {
       </div>
       <div className="grid gap-2 sm:grid-cols-2">
         {combat.enemies.map((e) => (
-          <div key={e.id} className={`rounded-lg bg-nuit-950/60 p-2 ${e.hp <= 0 ? 'opacity-40' : ''}`}>
+          <div key={e.id} className={`rounded-lg bg-nuit-950/60 p-2 ${e.hp <= 0 || e.surrendered ? 'opacity-40' : ''}`}>
             <div className="flex justify-between text-sm">
               <span className="text-parchemin-100">{e.name}</span>
               <span className="text-parchemin-300">
