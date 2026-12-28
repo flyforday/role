@@ -119,6 +119,61 @@ describe('relais IA', () => {
     }
   });
 
+  it('abandonne un modèle muet après 12 s et ne le retente pas en premier au tour suivant', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchMock = vi.fn((url: string, init: RequestInit) =>
+        url.includes('googleapis')
+          ? new Promise<Response>((_, reject) => init.signal?.addEventListener('abort', () => reject(new Error('aborted'))))
+          : Promise.resolve(openai(['vite'])),
+      );
+      vi.stubGlobal('fetch', fetchMock);
+      const pending = handle(chat({ messages }), env, new RateLimiter());
+      await vi.advanceTimersByTimeAsync(12_100);
+      expect((await pending).headers.get('x-provider-failures')).toBe('gemini gemini-flash-latest: 504');
+      fetchMock.mockClear();
+      const second = await handle(chat({ messages }), env, new RateLimiter());
+      expect(second.headers.get('x-provider')).toMatch(/^groq\//);
+      expect(second.headers.get('x-provider-failures')).toBeNull();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('bascule quand le flux s’ouvre mais reste muet', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal('fetch', vi.fn(async (url: string) => (url.includes('googleapis') ? new Response(new ReadableStream({})) : openai(['ok']))));
+      const pending = handle(chat({ messages }), env, new RateLimiter());
+      await vi.advanceTimersByTimeAsync(12_100);
+      const res = await pending;
+      expect(res.headers.get('x-provider-failures')).toBe('gemini gemini-flash-latest: 504');
+      expect(await res.text()).toBe('ok');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('bascule quand un modèle renvoie une réponse vide', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => (url.includes('googleapis') ? gemini([]) : openai(['ok', ' suite']))));
+    const res = await handle(chat({ messages }), env, new RateLimiter());
+    expect(res.headers.get('x-provider-failures')).toBe('gemini gemini-flash-latest: 502');
+    expect(await res.text()).toBe('ok suite');
+  });
+
+  it('laisse plus de temps au dernier modèle de la liste', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((r) => setTimeout(() => r(openai(['lent mais là'])), 20_000))));
+      const pending = handle(chat({ messages }), { ...env, GEMINI_API_KEY: undefined, GROQ_MODEL: 'seul' }, new RateLimiter());
+      await vi.advanceTimersByTimeAsync(20_100);
+      expect(await (await pending).text()).toBe('lent mais là');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('utilise gpt-oss sur Groq avec un effort de raisonnement bas', async () => {
     const bodies: Array<Record<string, unknown>> = [];
     const fetchMock = vi.fn(async (url: string, init: RequestInit) => {

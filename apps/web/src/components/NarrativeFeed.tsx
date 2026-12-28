@@ -3,6 +3,7 @@ import type { LogEntry, GameState } from '@veillee/engine';
 import type { LiveTurn } from '../lib/controller';
 import { narrate, stopNarration, useNarration } from '../lib/narration';
 import { useSettings } from '../lib/settings';
+import { loadingLabel, useWebllmLoading } from '../lib/webllm';
 import { Spinner } from './ui';
 
 function ListenButton({ id, text }: { id: string; text: string }) {
@@ -65,6 +66,7 @@ export function NarrativeFeed({ state, live }: { state: GameState; live: LiveTur
   const end = useRef<HTMLDivElement>(null);
   const settings = useSettings();
   const narration = useNarration();
+  const localLoading = useWebllmLoading();
   // Lecture automatique : seules les réponses du MJ arrivées après l'ouverture de la partie sont lues.
   const lastGm = [...state.log].reverse().find((e) => e.kind === 'gm');
   const seenGm = useRef(lastGm?.id);
@@ -99,7 +101,7 @@ export function NarrativeFeed({ state, live }: { state: GameState; live: LiveTur
       })}
       {live && live.streaming !== null && (
         <div className="font-recit text-[17px] leading-relaxed text-parchemin-100">
-          {live.streaming ? <Paragraphs text={live.streaming} /> : <Spinner label={live.retrying ? 'Le MJ reformule…' : 'Le MJ réfléchit…'} />}
+          {live.streaming ? <Paragraphs text={live.streaming} /> : <Spinner label={localLoading !== null ? loadingLabel(localLoading) : live.retrying ? 'Le MJ reformule…' : 'Le MJ réfléchit…'} />}
           {live.streaming && <span className="ml-0.5 inline-block h-4 w-2 animate-flicker bg-braise-400 align-middle" />}
         </div>
       )}

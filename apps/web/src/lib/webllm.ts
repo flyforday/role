@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import type { LlmCall } from '@veillee/prompts';
 
 /**
@@ -41,7 +42,28 @@ export function fitToContext<T extends { role: string; content: string }>(messag
 
 let enginePromise: Promise<Engine> | null = null;
 let engineModel = '';
-export let webllmProgress = '';
+
+/** Avancement du chargement du modèle (0 à 1), null quand rien ne se charge. */
+let loading: number | null = null;
+const listeners = new Set<() => void>();
+function setLoading(value: number | null) {
+  loading = value;
+  listeners.forEach((l) => l());
+}
+
+export function useWebllmLoading(): number | null {
+  return useSyncExternalStore(
+    (cb) => {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+    () => loading,
+  );
+}
+
+export function loadingLabel(progress: number): string {
+  return `Chargement du modèle local : ${Math.floor(Math.min(1, Math.max(0, progress)) * 100)} % (~2 Go la première fois)…`;
+}
 
 export function webGpuAvailable(): boolean {
   return typeof navigator !== 'undefined' && 'gpu' in navigator;
@@ -51,17 +73,18 @@ async function getEngine(model: string): Promise<Engine> {
   if (enginePromise && engineModel === model) return enginePromise;
   if (!webGpuAvailable()) throw new Error("WebGPU n'est pas disponible dans ce navigateur (essayez Chrome ou Edge récents).");
   engineModel = model;
+  setLoading(0);
   enginePromise = (async () => {
     const mod = (await import(/* @vite-ignore */ WEBLLM_URL)) as {
       CreateMLCEngine: (
         m: string,
-        o: { initProgressCallback: (p: { text: string }) => void },
+        o: { initProgressCallback: (p: { progress: number }) => void },
         chat: { context_window_size: number },
       ) => Promise<Engine>;
     };
-    return mod.CreateMLCEngine(model, { initProgressCallback: (p) => (webllmProgress = p.text) }, { context_window_size: WEBLLM_CONTEXT_TOKENS });
+    return mod.CreateMLCEngine(model, { initProgressCallback: (p) => setLoading(p.progress) }, { context_window_size: WEBLLM_CONTEXT_TOKENS });
   })();
-  enginePromise.catch(() => (enginePromise = null));
+  enginePromise.catch(() => (enginePromise = null)).finally(() => setLoading(null));
   return enginePromise;
 }
 

@@ -24,7 +24,9 @@ export interface Env {
   ZAI_MODEL?: string;
   COHERE_API_KEY?: string;
   COHERE_MODEL?: string;
-  /** Durée (s) pendant laquelle un modèle qui a répondu 429 est essayé en dernier. */
+  /** Délai (s) laissé à un modèle pour commencer à répondre avant de passer au suivant. */
+  PROVIDER_TIMEOUT_S?: string;
+  /** Durée (s) pendant laquelle un modèle au quota épuisé, surchargé ou trop lent est essayé en dernier. */
   QUOTA_COOLDOWN_S?: string;
   PROVIDER_ORDER?: string;
   ALLOWED_ORIGINS?: string;

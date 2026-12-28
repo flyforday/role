@@ -68,7 +68,7 @@ export async function handle(request: Request, env: Env, rl: RateLimiter): Promi
       temperature: body.temperature,
       maxTokens: Math.min(body.maxTokens ?? 1500, intVar(env.MAX_OUTPUT_TOKENS, 1500)),
       signal: request.signal,
-    }, intVar(env.QUOTA_COOLDOWN_S, 120) * 1000);
+    }, intVar(env.QUOTA_COOLDOWN_S, 120) * 1000, intVar(env.PROVIDER_TIMEOUT_S, 12) * 1000);
     const encoder = new TextEncoder();
     const bytes = result.stream.pipeThrough(
       new TransformStream<string, Uint8Array>({ transform: (chunk, c) => c.enqueue(encoder.encode(chunk)) }),

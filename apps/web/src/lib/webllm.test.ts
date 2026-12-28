@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fitToContext } from './webllm';
+import { fitToContext, loadingLabel } from './webllm';
 
 describe('modèle local : fenêtre de contexte', () => {
   it('garde tout quand ça tient', () => {
@@ -26,5 +26,13 @@ describe('modèle local : fenêtre de contexte', () => {
     expect(out[out.length - 1].content).toBe('Je frappe à la porte.');
     expect(out.some((m) => m.content.startsWith('ancien'))).toBe(false);
     expect(out.reduce((n, m) => n + m.content.length, 0)).toBeLessThanOrEqual((8192 - 1200 - 256) * 3);
+  });
+});
+
+describe('modèle local : avancement du chargement', () => {
+  it('affiche un pourcentage entier borné entre 0 et 100', () => {
+    expect(loadingLabel(0.456)).toContain('45 %');
+    expect(loadingLabel(1.2)).toContain('100 %');
+    expect(loadingLabel(-1)).toContain(' 0 %');
   });
 });
