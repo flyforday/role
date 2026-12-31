@@ -159,7 +159,7 @@ export function scenarioExtract(state: GameState): string | null {
       .map((x) => ({ exit: x, target: scenario.scenes.find((s) => s.id === x.to) }))
       .filter((x): x is { exit: typeof x.exit; target: ScenarioScene } => !!x.target);
     if (next.length) {
-      out.push("Sorties possibles (passages toujours praticables : aucune porte verrouillée, aucun sort de protection ni aucun obstacle n'en bloque l'accès, sauf l'objet exigé par le code quand il est indiqué) :");
+      out.push("Sorties possibles (passages toujours praticables : aucune porte verrouillée, aucun sort de protection ni aucun obstacle n'en bloque l'accès, sauf l'objet exigé par le code quand il est indiqué). Ne raconte l'ouverture d'une de ces scènes qu'en ajoutant { \"op\": \"scene\" } vers elle, et n'amène pas ses adversaires dans la scène en cours :");
       for (const { exit, target } of next) out.push(`- vers [${target.id}] ${target.title} quand : ${exit.when}${exit.requiresItem?.length ? ` (le code exige qu'un personnage possède encore : ${exit.requiresItem.join(' / ')} ; ne le retire de l'inventaire qu'après ce changement de scène${keyItemSources(state, exit.requiresItem)})` : ''}\n  Ouverture de cette scène : ${target.readAloud}`);
     }
   }
