@@ -54,8 +54,19 @@ export function CharacterCreator({
   const [raceId, setRaceId] = useState(CHARACTER_RACES[0].id);
   const [portraitIndex, setPortraitIndex] = useState(0);
   const [background, setBackground] = useState('');
-  const [abilities, setAbilities] = useState<Abilities>({ force: 1, agilite: 1, endurance: 1, intelligence: 1, perception: 1, charisme: 1 });
-  const [weaponId, setWeaponId] = useState(STARTING_WEAPONS[0].id);
+  // La répartition conseillée de la classe s'applique d'office tant que le joueur n'a pas touché aux + et − (ni à l'arme).
+  const [abilities, setAbilities] = useState<Abilities>(() => ({ ...(characterClass(CHARACTER_CLASSES[0].id)?.abilities ?? { force: 1, agilite: 1, endurance: 1, intelligence: 1, perception: 1, charisme: 1 }) }));
+  const [weaponId, setWeaponId] = useState(() => characterClass(CHARACTER_CLASSES[0].id)?.weaponId ?? STARTING_WEAPONS[0].id);
+  const [abilitiesTouched, setAbilitiesTouched] = useState(false);
+  const [weaponTouched, setWeaponTouched] = useState(false);
+  const chooseClass = (id: string) => {
+    setClassId(id);
+    setConcept('');
+    const cls = characterClass(id);
+    if (!cls) return;
+    if (!abilitiesTouched) setAbilities({ ...cls.abilities });
+    if (!weaponTouched) setWeaponId(cls.weaponId);
+  };
 
   const used = abilityPointsUsed(abilities);
   const errors = validateAbilities(abilities);
@@ -66,7 +77,7 @@ export function CharacterCreator({
   const customClass = classId === CUSTOM_CLASS_ID;
   const valid = errors.length === 0 && name.trim().length > 0 && (!customClass || concept.trim().length > 0);
 
-  const bump = (a: keyof Abilities, d: number) => setAbilities((s) => ({ ...s, [a]: Math.max(MOD_MIN, Math.min(MOD_MAX, s[a] + d)) }));
+  const bump = (a: keyof Abilities, d: number) => { setAbilitiesTouched(true); setAbilities((s) => ({ ...s, [a]: Math.max(MOD_MIN, Math.min(MOD_MAX, s[a] + d)) })); };
 
   const submit = () => {
     if (!valid) return;
@@ -85,7 +96,7 @@ export function CharacterCreator({
             <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Lyra Corbeaumer" autoFocus />
           </Field>
           <Field label="Classe">
-            <select value={classId} onChange={(e) => { setClassId(e.target.value); setConcept(''); }} className={selectClassName}>
+            <select value={classId} onChange={(e) => chooseClass(e.target.value)} className={selectClassName}>
               {CHARACTER_CLASSES.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
               <option value={CUSTOM_CLASS_ID}>Classe personnalisée</option>
             </select>
@@ -140,7 +151,7 @@ export function CharacterCreator({
       >
         {selectedClass && (
           <div className="mb-3">
-            <Button onClick={() => { setAbilities({ ...selectedClass.abilities }); setWeaponId(selectedClass.weaponId); }}>
+            <Button onClick={() => { setAbilities({ ...selectedClass.abilities }); setWeaponId(selectedClass.weaponId); setAbilitiesTouched(false); setWeaponTouched(false); }}>
               Utiliser les caractéristiques conseillées : {selectedClass.name}
             </Button>
             <p className="mt-2 text-xs text-parchemin-300">Vous pouvez ensuite ajuster librement les caractéristiques et l’arme.</p>
@@ -177,7 +188,7 @@ export function CharacterCreator({
         <div className="grid gap-2 sm:grid-cols-2">
           {STARTING_WEAPONS.map((w) => (
             <label key={w.id} className={`flex cursor-pointer items-center gap-3 rounded-lg border p-2 ${weaponId === w.id ? 'border-braise-500 bg-braise-500/5' : 'border-nuit-700'}`}>
-              <input type="radio" name="arme" checked={weaponId === w.id} onChange={() => setWeaponId(w.id)} className="accent-braise-500" />
+              <input type="radio" name="arme" checked={weaponId === w.id} onChange={() => { setWeaponTouched(true); setWeaponId(w.id); }} className="accent-braise-500" />
               <span>
                 <span className="block text-parchemin-100">
                   {w.name} <span className="text-xs text-parchemin-300">({w.damage}, {ABILITY_LABELS[w.ability!]})</span>

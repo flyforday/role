@@ -528,10 +528,8 @@ export function applyChanges(input: GameState, changes: StateChange[], options: 
         break;
       }
       case 'end_combat': {
-        if (!state.combat) {
-          reject(change, 'aucun combat en cours');
-          break;
-        }
+        // Le code a souvent déjà clos le combat (dernier ennemi vaincu ce tour-ci) : rien à faire, ni à reprocher au MJ.
+        if (!state.combat) break;
         const alive = state.combat.enemies.filter(canFight);
         if (alive.length) events.push(`Le combat prend fin (${alive.map((e) => e.name).join(', ')} encore debout).`);
         state.combat = null;

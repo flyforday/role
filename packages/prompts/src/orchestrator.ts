@@ -24,6 +24,7 @@ import { buildGmMessages, stateExtract, type ChatMessage, type ContextOptions, t
 import { ROLL_RESULT_INSTRUCTIONS } from './gm-prompt';
 import { NarrationExtractor, fallbackNarration, parseGmResponse } from './parse';
 import type { GmResponse } from './schema';
+import { implicitSceneExit } from './implicit-scene';
 
 export interface LlmCallOptions {
   json: boolean;
@@ -132,11 +133,14 @@ export async function runTurn(input: RunTurnInput): Promise<TurnResult> {
   let rolls = 0;
   let conversation = messages;
   let response: GmResponse | null = null;
+  const sceneAtStart = state.scenario?.currentSceneId;
+  const narrations: string[] = [];
 
   while (true) {
     const call = await callGm(conversation, input.llm, emit, input.signal);
     usedFallback ||= call.fallback;
     response = call.response;
+    narrations.push(response.narration);
     addLog(state, { kind: 'gm', text: response.narration });
     emit({ type: 'gm_done', narration: response.narration });
     rejected.push(...call.invalid);
@@ -199,6 +203,22 @@ export async function runTurn(input: RunTurnInput): Promise<TurnResult> {
           .join('\n\n'),
       },
     ];
+  }
+
+  // Le récit est entré dans la scène suivante (texte d'ouverture repris) sans changement de scène : le code le fait,
+  // avec les mêmes contrôles que s'il avait été proposé (objet exigé, fin de partie…).
+  if (state.scenario && state.scenario.currentSceneId === sceneAtStart) {
+    const target = implicitSceneExit(state, narrations.join('\n'));
+    if (target) {
+      const applied = applyChanges(state, [{ op: 'scene', scene_id: target }], { limits: input.limits, rng, budget: newBudget() });
+      if (!applied.rejected.length) {
+        state = applied.state;
+        if (applied.events.length) {
+          emit({ type: 'rules', events: applied.events });
+          for (const text of applied.events) addLog(state, { kind: 'system', text });
+        }
+      }
+    }
   }
 
   state.suggestedActions = response?.suggested_actions ?? [];
