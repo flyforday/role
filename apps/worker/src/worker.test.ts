@@ -200,6 +200,18 @@ describe('relais IA', () => {
     expect(bodies[0]).toMatchObject({ model: 'openai/gpt-oss-120b', reasoning_effort: 'low' });
   });
 
+  it('désactive la réflexion de Nemotron sur NVIDIA', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+      if (!url.includes('nvidia')) return new Response('quota', { status: 429 });
+      bodies.push(JSON.parse(init.body as string));
+      return openai(['ok']);
+    }));
+    const res = await handle(chat({ messages }), { ...env, NVIDIA_API_KEY: 'k', NVIDIA_MODEL: 'nvidia/nemotron-3-ultra-550b-a55b' }, new RateLimiter());
+    expect(res.headers.get('x-provider')).toBe('nvidia/nvidia/nemotron-3-ultra-550b-a55b');
+    expect(bodies[0]).toMatchObject({ model: 'nvidia/nemotron-3-ultra-550b-a55b', chat_template_kwargs: { enable_thinking: false } });
+  });
+
   it('renvoie 503 quand tous les fournisseurs échouent', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('down', { status: 500 })));
     const res = await handle(chat({ messages }), env, new RateLimiter());

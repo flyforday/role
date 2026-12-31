@@ -37,6 +37,8 @@ export class OpenAICompatibleProvider implements LLMProvider {
         max_tokens: options.maxTokens ?? 1500,
         // Les modèles gpt-oss raisonnent avant de répondre : effort bas pour rester rapide.
         ...(this.model.includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
+        // Nemotron 3 (NVIDIA) raisonne par défaut : sans réflexion, la réponse arrive vite et n'est pas coupée.
+        ...(this.model.includes('nemotron') ? { chat_template_kwargs: { enable_thinking: false } } : {}),
         ...this.config.extraBody,
       }),
       signal: options.signal,
