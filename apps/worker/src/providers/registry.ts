@@ -18,7 +18,7 @@ export const DEFAULT_MODELS: Record<ProviderName, string> = {
   mistral: 'mistral-medium-latest',
   cerebras: 'gpt-oss-120b',
   openrouter: 'meta-llama/llama-3.3-70b-instruct:free',
-  nvidia: 'openai/gpt-oss-120b',
+  nvidia: 'nvidia/nemotron-3-ultra-550b-a55b',
   zai: 'glm-4.5-flash',
   cohere: 'command-a-03-2025',
   cloudflare: '@cf/meta/llama-3.3-70b-instruct-fp8-fast,@cf/mistralai/mistral-small-3.1-24b-instruct',

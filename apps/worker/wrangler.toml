@@ -33,7 +33,8 @@ MISTRAL_MODEL = "mistral-medium-latest,mistral-small-latest"
 # Cerebras (offre gratuite, ~1 million de jetons/jour) : clé CEREBRAS_API_KEY.
 CEREBRAS_MODEL = "gpt-oss-120b"
 # NVIDIA (build.nvidia.com, gratuit pour le prototypage) : clé NVIDIA_API_KEY.
-NVIDIA_MODEL = "openai/gpt-oss-120b"
+# openai/gpt-oss-120b répond 410 (retiré) depuis décembre 2026.
+NVIDIA_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
 # Z.ai (GLM, z.ai, modèles flash gratuits, sans carte) : clé ZAI_API_KEY.
 ZAI_MODEL = "glm-4.5-flash,glm-4.7-flash"
 # Cohere (clé d'essai gratuite sans carte, ~1 000 appels/mois) : clé COHERE_API_KEY.
