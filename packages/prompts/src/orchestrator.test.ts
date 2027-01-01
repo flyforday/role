@@ -164,6 +164,27 @@ describe('runTurn', () => {
     expect(r.state.characters[0].hp).toBe(Math.min(hpBefore - combatDamage + 2, r.state.characters[0].maxHp));
   });
 
+  // Vu en partie simulée (Mystère de Vendras) : l'eau bénite d'Oswin était consommée sans effet, faute de dégâts acceptés.
+  it("en combat, accepte les dégâts infligés à un ennemi par un personnage que le code n'a pas fait attaquer", async () => {
+    const base = sampleState();
+    base.characters.push({ ...structuredClone(base.characters[0]), id: 'pj_oswin', name: 'Oswin', playerId: 'joueur-2' });
+    const s = applyChanges(base, [{ op: 'start_combat', enemies: [{ name: 'Noyé', hp: 30, attack: 0, defense: 10 }] }], { rng: seededRng(5) }).state;
+    const enemyId = s.combat!.enemies[0].id;
+    const llm = scripted(JSON.stringify({
+      narration: "L'eau bénite d'Oswin brûle le noyé ; la dague de Lyra aussi.",
+      state_changes: [
+        { op: 'hp', target: enemyId, delta: -5, reason: "Eau bénite lancée par Oswin" },
+        { op: 'hp', target: enemyId, delta: -3, reason: 'dague de Lyra' },
+      ],
+    }));
+    const r = await runTurn({ state: s, actions: [{ characterId: 'pj_lyra', kind: 'attack', text: '', targetId: enemyId }, { characterId: 'pj_oswin', kind: 'action', text: "Je lance ma fiole d'eau bénite" }], llm, rng: seededRng(9) });
+    const codeDamage = r.state.log
+      .filter((l) => l.kind === 'combat' && l.text.includes('Noyé') && l.text.includes('Lyra'))
+      .reduce((sum, l) => sum + Number(l.text.match(/(\d+) dégâts/)?.[1] ?? 0), 0);
+    expect(r.state.combat!.enemies[0].hp).toBe(30 - codeDamage - 5);
+    expect(r.rejected.some((x) => x.includes('dague de Lyra'))).toBe(true);
+  });
+
   it('la carte X est transmise au MJ', async () => {
     const llm = scripted('{"narration":"La scène change."}');
     await runTurn({ state: sampleState(), actions: [{ characterId: 'pj_lyra', kind: 'xcard', text: '' }], llm });
