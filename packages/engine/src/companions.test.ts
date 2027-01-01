@@ -53,6 +53,11 @@ describe('attaque en texte libre', () => {
     expect(attackFromText(combat(), "Je tire une flèche en direction du détrousseur")?.name).toBe('Détrousseur');
   });
 
+  it('reconnaît les attaques de la partie simulée Mystère de Vendras', () => {
+    expect(attackFromText(combat(), 'Je pousse un rugissement de guerre et je fonce droit sur la bête pour lui asséner un grand coup de hache de bataille en plein sternum !')).not.toBeNull();
+    expect(attackFromText(combat(), 'Je lui donne un coup de bouclier au visage')).not.toBeNull();
+  });
+
   it("n'en fait pas une attaque quand le personnage se tient seulement prêt", () => {
     expect(attackFromText(combat(), "Je recule derrière mon rocher, prêt à assommer le premier qui s'approche")).toBeNull();
   });

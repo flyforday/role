@@ -91,7 +91,7 @@ export interface PlayerAttack {
 }
 
 const ATTACK_WORDS =
-  /\b(attaqu\w*|frapp\w*|cogn\w*|poignard\w*|tranch\w*|transperc\w*|embroch\w*|egorg\w*|estoqu\w*|assomm\w*|tir\w* sur|tir\w* (?:une|un|des|deux|ma|mon|sa|son) (?:fleche|carreau|trait|balle)s?|lanc\w* (?:ma|mon|mes|une|un|sa|son) \w+ sur|decoch\w*|charg\w*|riposte\w*|abat\w*|plant\w* (?:ma|mon|mes) \w+|fend\w*|pourfend\w*|fon[cd]\w* sur|bondi\w* sur|(?:me|m'|se|s') ?jett?\w* sur|enfonc\w* (?:ma|mon|mes|sa|son) \w+|taillad\w*|empal\w*|vis\w* (?:le|la|les|l')|decapit\w*|eventr\w*)\b/;
+  /\b(attaqu\w*|frapp\w*|cogn\w*|poignard\w*|tranch\w*|transperc\w*|embroch\w*|egorg\w*|estoqu\w*|assomm\w*|tir\w* sur|tir\w* (?:une|un|des|deux|ma|mon|sa|son) (?:fleche|carreau|trait|balle)s?|lanc\w* (?:ma|mon|mes|une|un|sa|son) \w+ sur|decoch\w*|charg\w*|riposte\w*|abat\w*|plant\w* (?:ma|mon|mes) \w+|fend\w*|pourfend\w*|fon[cd]\w* (?:droit |tout droit )?sur|assen\w*|coup (?:de|d') ?(?:hache|epee|dague|dagues|masse|marteau|baton|lance|poing|bouclier|griffe|croc)s?|bondi\w* sur|(?:me|m'|se|s') ?jett?\w* sur|enfonc\w* (?:ma|mon|mes|sa|son) \w+|taillad\w*|empal\w*|vis\w* (?:le|la|les|l')|decapit\w*|eventr\w*)\b/;
 /** Intentions au conditionnel (« prête à assommer le premier qui approche ») : ce n'est pas encore une attaque. */
 const CONDITIONAL = /\bpret(?:e|s|es)? a \w+/g;
 

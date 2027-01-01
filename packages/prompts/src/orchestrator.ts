@@ -87,6 +87,7 @@ export async function runTurn(input: RunTurnInput): Promise<TurnResult> {
   // 1. Combat : le code résout les attaques et les ripostes avant que le MJ ne raconte.
   const codeEvents: string[] = [];
   let combatResolved = false;
+  let codeAttackers: string[] = [];
   if (state.combat) {
     // une attaque décrite en texte libre (« je frappe Bodin ») compte comme une attaque
     const attacks = input.actions.flatMap((a) => {
@@ -94,6 +95,7 @@ export async function runTurn(input: RunTurnInput): Promise<TurnResult> {
       const target = a.kind === 'action' ? attackFromText(state, a.text) : null;
       return target ? [{ characterId: a.characterId, targetId: target.id }] : [];
     });
+    codeAttackers = attacks.map((a) => a.characterId);
     const round = resolveRound(state, attacks, rng);
     state = round.state;
     combatResolved = round.events.some((e) => e.kind === 'attack');
@@ -146,7 +148,7 @@ export async function runTurn(input: RunTurnInput): Promise<TurnResult> {
     rejected.push(...call.invalid);
 
     // Le code a déjà infligé les dégâts du round : des PV en moins proposés par le MJ les compteraient deux fois.
-    const combatChanges = combatResolved ? response.state_changes.filter((c) => !(c.op === 'hp' && c.delta < 0)) : response.state_changes;
+    const combatChanges = combatResolved ? response.state_changes.filter((c) => !doubleCountsCombat(state, c, codeAttackers)) : response.state_changes;
     for (const c of response.state_changes) {
       if (!combatChanges.includes(c)) rejected.push(`Le changement ${JSON.stringify(c)} a été refusé car le code a déjà appliqué les dégâts du combat ce tour-ci.`);
     }
@@ -227,6 +229,26 @@ export async function runTurn(input: RunTurnInput): Promise<TurnResult> {
   state.updatedAt = new Date().toISOString();
   return { state, rejected, usedFallback };
 }
+
+/**
+ * Des PV en moins proposés par le MJ après un round résolu par le code compteraient deux fois les coups déjà portés.
+ * Exceptions : les dégâts infligés à un ennemi par un personnage dont le code n'a pas résolu d'attaque ce round
+ * (eau bénite lancée, sort, attaque que le code n'a pas reconnue dans le texte), tant que la raison ne nomme
+ * aucun personnage dont le code a déjà résolu l'attaque.
+ */
+function doubleCountsCombat(state: GameState, c: StateChange, codeAttackers: string[]): boolean {
+  if (c.op !== 'hp' || c.delta >= 0) return false;
+  if (!state.combat?.enemies.some((e) => e.id === c.target)) return true; // les coups des ennemis sont tous résolus par le code
+  const others = state.characters.filter((pc) => !codeAttackers.includes(pc.id) && isConscious(pc));
+  if (!others.length) return true;
+  const reason = normalizeName(c.reason ?? '');
+  const namesAttacker = state.characters
+    .filter((pc) => codeAttackers.includes(pc.id))
+    .some((pc) => normalizeName(pc.name).split(/[^a-z0-9]+/).some((w) => w.length > 2 && new RegExp(`\\b${w}\\b`).test(reason)));
+  return namesAttacker;
+}
+
+const normalizeName = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 /** Gains et progrès que l'issue d'un jet décide : appliqués seulement après son résultat. */
 function dependsOnRoll(c: StateChange): boolean {
